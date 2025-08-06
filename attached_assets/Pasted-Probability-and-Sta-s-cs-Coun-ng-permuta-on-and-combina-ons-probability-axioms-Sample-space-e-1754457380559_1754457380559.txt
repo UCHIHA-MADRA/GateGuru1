@@ -1,0 +1,31 @@
+Probability and StaƟsƟcs: CounƟng (permutaƟon and combinaƟons), probability axioms, Sample
+space, events, independent events, mutually exclusive events, marginal, condiƟonal and joint
+probability, Bayes Theorem, condiƟonal expectaƟon and variance, mean, median, mode and standard
+deviaƟon, correlaƟon, and covariance, random variables, discrete random variables and probability
+mass funcƟons, uniform, Bernoulli, binomial distribuƟon, ConƟnuous random variables and
+probability distribuƟon funcƟon, uniform, exponenƟal, Poisson, normal, standard normal,
+t-distribuƟon, chi-squared distribuƟons, cumulaƟve distribuƟon funcƟon, CondiƟonal PDF, Central
+limit theorem, confidence interval, z-test, t-test, chi-squared test.
+Linear Algebra: Vector space, subspaces, linear dependence and independence of vectors, matrices,
+projecƟon matrix, orthogonal matrix, idempotent matrix, parƟƟon matrix and their properƟes,
+quadraƟc forms, systems of linear equaƟons and soluƟons; Gaussian eliminaƟon, eigenvalues and
+eigenvectors, determinant, rank, nullity, projecƟons, LU decomposiƟon, singular value decomposiƟon.
+Calculus and OpƟmizaƟon: FuncƟons of a single variable, limit, conƟnuity and differenƟability, Taylor
+series, maxima and minima, opƟmizaƟon involving a single variable.
+Programming, Data Structures and Algorithms: Programming in Python, basic data structures: stacks,
+queues, linked lists, trees, hash tables; Search algorithms: linear search and binary search, basic sorƟng
+algorithms: selecƟon sort, bubble sort and inserƟon sort; divide and conquer: mergesort, quicksort;
+introducƟon to graph theory; basic graph algorithms: traversals and shortest path.
+Database Management and Warehousing: ER-model, relaƟonal model: relaƟonal algebra, tuple
+calculus, SQL, integrity constraints, normal form, file organizaƟon, indexing, data types, data
+transformaƟon such as normalizaƟon, discreƟzaƟon, sampling, compression; data warehouse
+modelling: schema for mulƟdimensional data models, concept hierarchies, measures: categorizaƟon
+and computaƟons.
+Machine Learning: (i) Supervised Learning: regression and classificaƟon problems, simple linear
+regression, mulƟple linear regression, ridge regression, logisƟc regression, k-nearest neighbour, naive
+Bayes classifier, linear discriminant analysis, support vector machine, decision trees, bias-variance
+trade-off, cross-validaƟon methods such as leave-one-out (LOO) cross-validaƟon, k-folds crossvalidaƟon, mulƟ-layer perceptron, feed-forward neural network; (ii) Unsupervised Learning: clustering
+algorithms, k-means/k-medoid, hierarchical clustering, top-down, boƩom-up: single-linkage, mulƟplelinkage, dimensionality reducƟon, principal component analysis.
+AI: Search: informed, uninformed, adversarial; logic, proposiƟonal, predicate; reasoning under
+uncertainty topics - condiƟonal independence representaƟon, exact inference through variable
+eliminaƟon, and approximate inference through sampling.
