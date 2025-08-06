@@ -117,24 +117,37 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getRandomQuestions(limit: number, subjectId?: string): Promise<Question[]> {
-    let query = db.select().from(questions);
-    
     if (subjectId) {
-      query = query.where(eq(questions.subjectId, subjectId));
+      return await db
+        .select()
+        .from(questions)
+        .where(eq(questions.subjectId, subjectId))
+        .orderBy(sql`RANDOM()`)
+        .limit(limit);
     }
     
-    return await query.orderBy(sql`RANDOM()`).limit(limit);
+    return await db
+      .select()
+      .from(questions)
+      .orderBy(sql`RANDOM()`)
+      .limit(limit);
   }
 
   // User Answer operations
   async getUserAnswers(userId: string, questionId?: string): Promise<UserAnswer[]> {
-    let query = db.select().from(userAnswers).where(eq(userAnswers.userId, userId));
-    
     if (questionId) {
-      query = query.where(and(eq(userAnswers.userId, userId), eq(userAnswers.questionId, questionId)));
+      return await db
+        .select()
+        .from(userAnswers)
+        .where(and(eq(userAnswers.userId, userId), eq(userAnswers.questionId, questionId)))
+        .orderBy(desc(userAnswers.answeredAt));
     }
     
-    return await query.orderBy(desc(userAnswers.answeredAt));
+    return await db
+      .select()
+      .from(userAnswers)
+      .where(eq(userAnswers.userId, userId))
+      .orderBy(desc(userAnswers.answeredAt));
   }
 
   async createUserAnswer(userAnswer: InsertUserAnswer): Promise<UserAnswer> {
@@ -144,13 +157,19 @@ export class DatabaseStorage implements IStorage {
 
   // User Progress operations
   async getUserProgress(userId: string, subjectId?: string): Promise<UserProgress[]> {
-    let query = db.select().from(userProgress).where(eq(userProgress.userId, userId));
-    
     if (subjectId) {
-      query = query.where(and(eq(userProgress.userId, userId), eq(userProgress.subjectId, subjectId)));
+      return await db
+        .select()
+        .from(userProgress)
+        .where(and(eq(userProgress.userId, userId), eq(userProgress.subjectId, subjectId)))
+        .orderBy(desc(userProgress.updatedAt));
     }
     
-    return await query.orderBy(desc(userProgress.updatedAt));
+    return await db
+      .select()
+      .from(userProgress)
+      .where(eq(userProgress.userId, userId))
+      .orderBy(desc(userProgress.updatedAt));
   }
 
   async upsertUserProgress(progress: InsertUserProgress): Promise<UserProgress> {
@@ -170,17 +189,27 @@ export class DatabaseStorage implements IStorage {
 
   // Note operations
   async getUserNotes(userId: string, subjectId?: string, questionId?: string): Promise<Note[]> {
-    let query = db.select().from(notes).where(eq(notes.userId, userId));
+    if (questionId) {
+      return await db
+        .select()
+        .from(notes)
+        .where(and(eq(notes.userId, userId), eq(notes.questionId, questionId)))
+        .orderBy(desc(notes.updatedAt));
+    }
     
     if (subjectId) {
-      query = query.where(and(eq(notes.userId, userId), eq(notes.subjectId, subjectId)));
+      return await db
+        .select()
+        .from(notes)
+        .where(and(eq(notes.userId, userId), eq(notes.subjectId, subjectId)))
+        .orderBy(desc(notes.updatedAt));
     }
     
-    if (questionId) {
-      query = query.where(and(eq(notes.userId, userId), eq(notes.questionId, questionId)));
-    }
-    
-    return await query.orderBy(desc(notes.updatedAt));
+    return await db
+      .select()
+      .from(notes)
+      .where(eq(notes.userId, userId))
+      .orderBy(desc(notes.updatedAt));
   }
 
   async createNote(note: InsertNote): Promise<Note> {

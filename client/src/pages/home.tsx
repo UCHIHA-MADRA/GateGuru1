@@ -10,6 +10,7 @@ import { useTheme } from "@/components/ThemeProvider";
 import { apiRequest } from "@/lib/queryClient";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { useEffect } from "react";
+import { useLocation } from "wouter";
 import { 
   GraduationCap, 
   TrendingUp, 
@@ -30,20 +31,21 @@ import {
   Search,
   ChartBar
 } from "lucide-react";
-import type { Subject, UserProgress } from "@shared/schema";
+import type { Subject, UserProgress, User } from "@shared/schema";
 
 export default function Home() {
   const { user, isLoading: authLoading } = useAuth();
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [location, setLocation] = useLocation();
 
-  const { data: subjects, isLoading: subjectsLoading } = useQuery({
+  const { data: subjects, isLoading: subjectsLoading } = useQuery<Subject[]>({
     queryKey: ["/api/subjects"],
     retry: false,
   });
 
-  const { data: userProgress, isLoading: progressLoading } = useQuery({
+  const { data: userProgress, isLoading: progressLoading } = useQuery<UserProgress[]>({
     queryKey: ["/api/user-progress"],
     retry: false,
   });
@@ -226,7 +228,10 @@ export default function Home() {
               </div>
             </div>
             <div className="mt-4 md:mt-0">
-              <Button className="bg-white text-blue-600 hover:bg-gray-50">
+              <Button 
+                className="bg-white text-blue-600 hover:bg-gray-50"
+                onClick={() => setLocation("/practice")}
+              >
                 <Play className="h-4 w-4 mr-2" />
                 Start Practice
               </Button>
@@ -289,7 +294,10 @@ export default function Home() {
                 })}
                 
                 <div className="pt-4 border-t">
-                  <Button className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                  <Button 
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white"
+                    onClick={() => setLocation("/practice")}
+                  >
                     <Target className="h-4 w-4 mr-2" />
                     Random Practice
                   </Button>

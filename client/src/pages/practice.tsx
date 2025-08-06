@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -24,12 +25,28 @@ import {
   Pause,
   Play
 } from "lucide-react";
-import type { Question, Subject } from "@shared/schema";
+import type { Question, Subject, User } from "@shared/schema";
 
 export default function Practice() {
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [location, setLocation] = useLocation();
+
+  // Redirect to home if not authenticated
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      toast({
+        title: "Unauthorized",
+        description: "You are logged out. Logging in again...",
+        variant: "destructive",
+      });
+      setTimeout(() => {
+        window.location.href = "/api/login";
+      }, 500);
+      return;
+    }
+  }, [isAuthenticated, authLoading, toast]);
   
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string>("");
@@ -41,12 +58,12 @@ export default function Practice() {
     skipped: 0
   });
 
-  const { data: subjects } = useQuery({
+  const { data: subjects } = useQuery<Subject[]>({
     queryKey: ["/api/subjects"],
     retry: false,
   });
 
-  const { data: questions, isLoading: questionsLoading } = useQuery({
+  const { data: questions, isLoading: questionsLoading } = useQuery<Question[]>({
     queryKey: ["/api/questions/random"],
     queryFn: () => apiRequest("GET", "/api/questions/random?limit=20").then(res => res.json()),
     retry: false,
@@ -207,8 +224,9 @@ export default function Practice() {
               <Button
                 variant="ghost" 
                 size="sm"
-                onClick={() => window.location.href = "/"}
+                onClick={() => setLocation("/")}
               >
+                <ChevronLeft className="h-4 w-4 mr-1" />
                 Back to Dashboard
               </Button>
               
