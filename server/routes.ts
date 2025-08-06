@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
+import { seedDatabase } from "./seedData";
 import {
   insertSubjectSchema,
   insertQuestionSchema,
@@ -329,6 +330,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error initializing subjects:", error);
       res.status(500).json({ message: "Failed to initialize subjects" });
+    }
+  });
+
+  // Database seeding endpoint 
+  app.post("/api/seed-database", async (req, res) => {
+    try {
+      const result = await seedDatabase();
+      res.json({ 
+        message: "Database seeded successfully", 
+        data: result 
+      });
+    } catch (error) {
+      console.error("Seeding error:", error);
+      res.status(500).json({ 
+        message: "Failed to seed database", 
+        error: error instanceof Error ? error.message : "Unknown error" 
+      });
     }
   });
 
