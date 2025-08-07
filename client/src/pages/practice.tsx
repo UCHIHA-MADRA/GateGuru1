@@ -23,7 +23,8 @@ import {
   ExternalLink,
   Tag,
   Pause,
-  Play
+  Play,
+  Download,
 } from "lucide-react";
 import type { Question, Subject, User } from "@shared/schema";
 
@@ -47,7 +48,7 @@ export default function Practice() {
       return;
     }
   }, [isAuthenticated, authLoading, toast]);
-  
+
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string>("");
   const [timeRemaining, setTimeRemaining] = useState(30 * 60); // 30 minutes
@@ -55,51 +56,85 @@ export default function Practice() {
   const [sessionStats, setSessionStats] = useState({
     correct: 0,
     incorrect: 0,
-    skipped: 0
+    skipped: 0,
   });
+  const [questionOffset, setQuestionOffset] = useState(0);
+  const [allQuestions, setAllQuestions] = useState<Question[]>([]);
 
   const { data: subjects } = useQuery<Subject[]>({
     queryKey: ["/api/subjects"],
     retry: false,
   });
 
-  const { data: questions, isLoading: questionsLoading } = useQuery<Question[]>({
-    queryKey: ["/api/questions/random"],
-    queryFn: () => apiRequest("GET", "/api/questions/random?limit=20").then(res => res.json()),
+  // Get subject from URL parameters
+  const urlParams = new URLSearchParams(window.location.search);
+  const subjectId = urlParams.get("subject");
+
+  const { data: questionsData, isLoading: questionsLoading } = useQuery<Question[]>({
+    queryKey: ["/api/questions/random", subjectId],
+    queryFn: () => {
+      const url = subjectId
+        ? `/api/questions/random?limit=20&subjectId=${subjectId}`
+        : "/api/questions/random?limit=20";
+      return apiRequest("GET", url).then((res) => res.json());
+    },
     retry: false,
   });
+
+  const questions = questionsData || [];
+
+  // Update all questions when new questions are loaded
+  useEffect(() => {
+    if (questionsData) {
+      setAllQuestions((prev) => {
+        const newQuestions = [...prev];
+        questionsData.forEach((q) => {
+          if (!newQuestions.find((existing) => existing.id === q.id)) {
+            newQuestions.push(q);
+          }
+        });
+        return newQuestions;
+      });
+    }
+  }, [questionsData]);
 
   // Timer effect
   useEffect(() => {
     if (isPaused || timeRemaining <= 0) return;
-    
+
     const timer = setInterval(() => {
-      setTimeRemaining(prev => prev - 1);
+      setTimeRemaining((prev) => prev - 1);
     }, 1000);
 
     return () => clearInterval(timer);
   }, [isPaused, timeRemaining]);
 
   const submitAnswerMutation = useMutation({
-    mutationFn: async ({ questionId, answer }: { questionId: string; answer: string }) => {
+    mutationFn: async ({
+      questionId,
+      answer,
+    }: {
+      questionId: string;
+      answer: string;
+    }) => {
       const response = await apiRequest("POST", "/api/user-answers", {
         questionId,
         selectedAnswer: answer,
         isCorrect: answer === currentQuestion?.correctAnswer,
-        timeSpent: 90 // Mock time spent
+        timeSpent: 90, // Mock time spent
       });
       return response.json();
     },
     onSuccess: (data) => {
       if (data.isCorrect) {
-        setSessionStats(prev => ({ ...prev, correct: prev.correct + 1 }));
+        setSessionStats((prev) => ({ ...prev, correct: prev.correct + 1 }));
         toast({
           title: "Correct!",
           description: "Well done, moving to next question.",
           variant: "default",
         });
       } else {
-        setSessionStats(prev => ({ ...prev, incorrect: prev.incorrect + 1 }));
+        setSessionStats((prev) => ({ ...prev, incorrect: prev.incorrect + 1 }));
         toast({
           title: "Incorrect",
           description: `The correct answer was: ${currentQuestion?.correctAnswer}`,
@@ -132,7 +167,7 @@ export default function Practice() {
   useEffect(() => {
     if (!authLoading && !user) {
       toast({
-        title: "Unauthorized", 
+        title: "Unauthorized",
         description: "You are logged out. Logging in again...",
         variant: "destructive",
       });
@@ -154,31 +189,62 @@ export default function Practice() {
     );
   }
 
-  const currentQuestion = questions?.[currentQuestionIndex] as Question | undefined;
-  const currentSubject = subjects?.find((s: Subject) => s.id === currentQuestion?.subjectId);
-  const progressPercentage = questions ? ((currentQuestionIndex + 1) / questions.length) * 100 : 0;
+  const currentQuestion = allQuestions[currentQuestionIndex];
+  const currentSubject = subjects?.find(
+    (s: Subject) => s.id === currentQuestion?.subjectId
+  );
+  const progressPercentage =
+    allQuestions.length > 0
+      ? ((currentQuestionIndex + 1) / allQuestions.length) * 100
+      : 0;
+
+  const loadMoreQuestions = async () => {
+    try {
+      const newOffset = questionOffset + 20;
+      const url = subjectId
+        ? `/api/questions/random?limit=20&subjectId=${subjectId}&offset=${newOffset}`
+        : `/api/questions/random?limit=20&offset=${newOffset}`;
+
+      const response = await apiRequest("GET", url);
+      const newQuestionsData = await response.json();
+
+      setAllQuestions((prev) => [...prev, ...newQuestionsData]);
+      setQuestionOffset(newOffset);
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to load more questions",
+        variant: "destructive",
+      });
+    }
+  };
 
   const formatTime = (seconds: number) => {
     const minutes = Math.floor(seconds / 60);
     const remainingSeconds = seconds % 60;
-    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
+    return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
   };
 
   const nextQuestion = () => {
     setSelectedAnswer("");
-    if (currentQuestionIndex < (questions?.length || 0) - 1) {
-      setCurrentQuestionIndex(prev => prev + 1);
+    if (currentQuestionIndex < allQuestions.length - 1) {
+      setCurrentQuestionIndex((prev) => prev + 1);
     } else {
-      toast({
-        title: "Practice Complete!",
-        description: `Final Score: ${sessionStats.correct}/${questions?.length || 0}`,
-      });
+      // Load more questions if available
+      if (allQuestions.length < 100) { // Simple limit for now
+        loadMoreQuestions();
+      } else {
+        toast({
+          title: "Practice Complete!",
+          description: `Final Score: ${sessionStats.correct}/${allQuestions.length}`,
+        });
+      }
     }
   };
 
   const previousQuestion = () => {
     if (currentQuestionIndex > 0) {
-      setCurrentQuestionIndex(prev => prev - 1);
+      setCurrentQuestionIndex((prev) => prev - 1);
       setSelectedAnswer("");
     }
   };
@@ -202,7 +268,7 @@ export default function Practice() {
   };
 
   const skipQuestion = () => {
-    setSessionStats(prev => ({ ...prev, skipped: prev.skipped + 1 }));
+    setSessionStats((prev) => ({ ...prev, skipped: prev.skipped + 1 }));
     nextQuestion();
   };
 
@@ -222,24 +288,27 @@ export default function Practice() {
 
             <div className="flex items-center space-x-4">
               <Button
-                variant="ghost" 
+                variant="ghost"
                 size="sm"
                 onClick={() => setLocation("/")}
               >
                 <ChevronLeft className="h-4 w-4 mr-1" />
                 Back to Dashboard
               </Button>
-              
+
               <div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-700 rounded-full px-3 py-2">
-                {user.profileImageUrl && (
+                {user?.profileImageUrl && (
                   <img
                     src={user.profileImageUrl}
                     alt="User avatar"
                     className="w-8 h-8 rounded-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
                   />
                 )}
                 <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {user.firstName || user.email}
+                  {user?.firstName || user?.email || "User"}
                 </span>
               </div>
             </div>
@@ -254,7 +323,10 @@ export default function Practice() {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4">
               <div>
                 <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
-                  {currentSubject?.name || 'Random'} Practice
+                  {subjectId && subjects
+                    ? subjects.find((s) => s.id === subjectId)?.name
+                    : currentSubject?.name || "Random"}{" "}
+                  Practice
                 </h3>
                 <div className="flex items-center space-x-4 text-sm text-gray-600 dark:text-gray-400">
                   <span className="flex items-center space-x-1">
@@ -263,7 +335,11 @@ export default function Practice() {
                   </span>
                   <span className="flex items-center space-x-1">
                     <BookOpen className="h-4 w-4" />
-                    <span>Question {currentQuestionIndex + 1} of {questions?.length || 0}</span>
+                    <span>
+                      Question {currentQuestionIndex + 1} of{" "}
+                      {allQuestions.length}
+                      {allQuestions.length < 100 && " (more available)"}
+                    </span>
                   </span>
                   {currentQuestion && (
                     <Badge variant="outline">
@@ -272,7 +348,7 @@ export default function Practice() {
                   )}
                 </div>
               </div>
-              
+
               <div className="flex items-center space-x-3 mt-4 md:mt-0">
                 <Button variant="ghost" size="sm" title="Bookmark question">
                   <BookOpen className="h-4 w-4" />
@@ -285,12 +361,16 @@ export default function Practice() {
                   size="sm"
                   onClick={() => setIsPaused(!isPaused)}
                 >
-                  {isPaused ? <Play className="h-4 w-4 mr-2" /> : <Pause className="h-4 w-4 mr-2" />}
-                  {isPaused ? 'Resume' : 'Pause'}
+                  {isPaused ? (
+                    <Play className="h-4 w-4 mr-2" />
+                  ) : (
+                    <Pause className="h-4 w-4 mr-2" />
+                  )}
+                  {isPaused ? "Resume" : "Pause"}
                 </Button>
               </div>
             </div>
-            
+
             <Progress value={progressPercentage} className="h-2" />
           </CardContent>
         </Card>
@@ -323,63 +403,101 @@ export default function Practice() {
                 </CardHeader>
                 <CardContent>
                   <div className="prose max-w-none text-gray-800 dark:text-gray-200 mb-6">
-                    <p className="mb-4 leading-relaxed">{currentQuestion.content}</p>
-                    
+                    {currentQuestion.title && (
+                      <h3 className="text-lg font-semibold mb-3 text-gray-900 dark:text-white">
+                        {currentQuestion.title}
+                      </h3>
+                    )}
+                    <p className="mb-4 leading-relaxed">
+                      {currentQuestion.content}
+                    </p>
+
                     {currentQuestion.topic && (
                       <div className="bg-gray-50 dark:bg-gray-800 p-4 rounded-lg mb-4">
-                        <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">Topic:</p>
+                        <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
+                          Topic:
+                        </p>
                         <p className="text-sm">{currentQuestion.topic}</p>
                       </div>
                     )}
                   </div>
 
-                  <RadioGroup value={selectedAnswer} onValueChange={setSelectedAnswer}>
+                  <RadioGroup
+                    value={selectedAnswer}
+                    onValueChange={setSelectedAnswer}
+                  >
                     <div className="space-y-3">
-                      {currentQuestion.options.map((option, index) => {
-                        const optionLabel = String.fromCharCode(65 + index); // A, B, C, D
-                        return (
-                          <div key={index} className="flex items-start space-x-3 p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer transition-colors">
-                            <RadioGroupItem value={option} id={`option-${index}`} className="mt-1" />
-                            <Label htmlFor={`option-${index}`} className="flex-1 cursor-pointer">
-                              <div className="font-medium text-gray-900 dark:text-white">{optionLabel})</div>
-                              <div className="text-gray-700 dark:text-gray-300 mt-1">{option}</div>
-                            </Label>
-                          </div>
-                        );
-                      })}
+                      {Array.isArray(currentQuestion.options) &&
+                        currentQuestion.options.map(
+                          (option: string, index: number) => {
+                            const optionLabel = String.fromCharCode(65 + index); // A, B, C, D
+                            return (
+                              <div
+                                key={index}
+                                className="flex items-start space-x-3 p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer transition-colors"
+                              >
+                                <RadioGroupItem
+                                  value={option}
+                                  id={`option-${index}`}
+                                  className="mt-1"
+                                />
+                                <Label
+                                  htmlFor={`option-${index}`}
+                                  className="flex-1 cursor-pointer"
+                                >
+                                  <div className="font-medium text-gray-900 dark:text-white">
+                                    {optionLabel})
+                                  </div>
+                                  <div className="text-gray-700 dark:text-gray-300 mt-1">
+                                    {option}
+                                  </div>
+                                </Label>
+                              </div>
+                            );
+                          }
+                        )}
                     </div>
                   </RadioGroup>
 
-                  {currentQuestion.sourceUrl && (
-                    <div className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-700">
-                      <div className="flex items-center justify-between text-sm text-gray-600 dark:text-gray-400">
-                        <div className="flex items-center space-x-2">
-                          <ExternalLink className="h-4 w-4" />
-                          <span>Source:</span>
+                  <div className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-700">
+                    <div className="flex items-center justify-between text-sm text-gray-600 dark:text-gray-400">
+                      <div className="flex items-center space-x-2">
+                        <ExternalLink className="h-4 w-4" />
+                        <span>Source:</span>
+                        {currentQuestion.sourceUrl ? (
                           <a
                             href={currentQuestion.sourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-blue-600 dark:text-blue-400 hover:underline"
                           >
-                            GATE Overflow - Question #{currentQuestion.questionNumber}
+                            GATE Overflow - {currentQuestion.topic}
                           </a>
-                        </div>
-                        {currentQuestion.tags && currentQuestion.tags.length > 0 && (
+                        ) : (
+                          <span className="text-gray-500">Not available</span>
+                        )}
+                      </div>
+                      {Array.isArray(currentQuestion.tags) &&
+                        currentQuestion.tags.length > 0 && (
                           <div className="flex items-center space-x-2">
                             <Tag className="h-4 w-4" />
                             <div className="flex space-x-1">
-                              {currentQuestion.tags.slice(0, 2).map((tag, index) => (
-                                <Badge key={index} variant="outline" className="text-xs">
-                                  {tag}
-                                </Badge>
-                              ))}
+                              {currentQuestion.tags
+                                .slice(0, 2)
+                                .map((tag: string, index: number) => (
+                                  <Badge
+                                    key={index}
+                                    variant="outline"
+                                    className="text-xs"
+                                  >
+                                    {tag}
+                                  </Badge>
+                                ))}
                             </div>
                           </div>
                         )}
-                      </div>
                     </div>
-                  )}
+                  </div>
 
                   <div className="flex flex-col sm:flex-row gap-3 pt-6 border-t border-gray-200 dark:border-gray-700 mt-6">
                     <Button
@@ -394,10 +512,14 @@ export default function Practice() {
                     <Button
                       className="flex-1 bg-blue-600 hover:bg-blue-700"
                       onClick={handleSubmitAnswer}
-                      disabled={!selectedAnswer || submitAnswerMutation.isPending}
+                      disabled={
+                        !selectedAnswer || submitAnswerMutation.isPending
+                      }
                     >
                       <Check className="h-4 w-4 mr-2" />
-                      {submitAnswerMutation.isPending ? 'Submitting...' : 'Submit Answer'}
+                      {submitAnswerMutation.isPending
+                        ? "Submitting..."
+                        : "Submit Answer"}
                     </Button>
                     <Button
                       variant="ghost"
@@ -410,19 +532,35 @@ export default function Practice() {
                       variant="outline"
                       className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
                       onClick={nextQuestion}
-                      disabled={currentQuestionIndex >= (questions?.length || 0) - 1}
+                      disabled={currentQuestionIndex >= allQuestions.length - 1}
                     >
                       Next
                       <ChevronRight className="h-4 w-4 ml-2" />
                     </Button>
                   </div>
+
+                  {/* Load More Questions Button */}
+                  {allQuestions.length < 100 && (
+                    <div className="pt-4">
+                      <Button
+                        variant="outline"
+                        className="w-full"
+                        onClick={loadMoreQuestions}
+                      >
+                        <Download className="h-4 w-4 mr-2" />
+                        Load More Questions
+                      </Button>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             ) : (
               <Card>
                 <CardContent className="p-6 text-center">
                   <BookOpen className="h-12 w-12 mx-auto mb-4 text-gray-400" />
-                  <p className="text-gray-600 dark:text-gray-400">No questions available</p>
+                  <p className="text-gray-600 dark:text-gray-400">
+                    No questions available
+                  </p>
                 </CardContent>
               </Card>
             )}
@@ -438,16 +576,24 @@ export default function Practice() {
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-2xl font-bold text-emerald-600">{sessionStats.correct}</div>
-                      <div className="text-sm text-gray-600 dark:text-gray-400">Correct</div>
+                      <div className="text-2xl font-bold text-emerald-600">
+                        {sessionStats.correct}
+                      </div>
+                      <div className="text-sm text-gray-600 dark:text-gray-400">
+                        Correct
+                      </div>
                     </div>
                     <Check className="h-8 w-8 text-emerald-500" />
                   </div>
 
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-2xl font-bold text-red-600">{sessionStats.incorrect}</div>
-                      <div className="text-sm text-gray-600 dark:text-gray-400">Incorrect</div>
+                      <div className="text-2xl font-bold text-red-600">
+                        {sessionStats.incorrect}
+                      </div>
+                      <div className="text-sm text-gray-600 dark:text-gray-400">
+                        Incorrect
+                      </div>
                     </div>
                     <div className="h-8 w-8 rounded-full bg-red-500 flex items-center justify-center">
                       <span className="text-white font-bold">×</span>
@@ -456,8 +602,12 @@ export default function Practice() {
 
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-2xl font-bold text-yellow-600">{sessionStats.skipped}</div>
-                      <div className="text-sm text-gray-600 dark:text-gray-400">Skipped</div>
+                      <div className="text-2xl font-bold text-yellow-600">
+                        {sessionStats.skipped}
+                      </div>
+                      <div className="text-sm text-gray-600 dark:text-gray-400">
+                        Skipped
+                      </div>
                     </div>
                     <Clock className="h-8 w-8 text-yellow-500" />
                   </div>
@@ -475,7 +625,8 @@ export default function Practice() {
                     </div>
                     <Progress value={progressPercentage} className="mb-2" />
                     <div className="text-sm text-gray-600 dark:text-gray-400">
-                      {currentQuestionIndex + 1} of {questions?.length || 0} questions
+                      {currentQuestionIndex + 1} of {allQuestions.length}{" "}
+                      questions
                     </div>
                   </div>
                 </CardContent>

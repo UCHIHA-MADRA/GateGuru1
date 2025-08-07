@@ -22,10 +22,10 @@ import {
   type InsertPracticeSession,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, sql, notInArray } from "drizzle-orm";
 
 export interface IStorage {
-  // User operations (mandatory for Replit Auth)
+  // User operations
   getUser(id: string): Promise<User | undefined>;
   upsertUser(user: UpsertUser): Promise<User>;
   
@@ -36,9 +36,10 @@ export interface IStorage {
   
   // Question operations
   getQuestionsBySubject(subjectId: string, limit?: number, offset?: number): Promise<Question[]>;
+  getQuestionCountBySubject(subjectId: string): Promise<number>;
   getQuestion(id: string): Promise<Question | undefined>;
   createQuestion(question: InsertQuestion): Promise<Question>;
-  getRandomQuestions(limit: number, subjectId?: string): Promise<Question[]>;
+  getRandomQuestions(limit: number, subjectId?: string, userId?: string): Promise<Question[]>;
   
   // User Answer operations
   getUserAnswers(userId: string, questionId?: string): Promise<UserAnswer[]>;
@@ -106,6 +107,14 @@ export class DatabaseStorage implements IStorage {
       .orderBy(questions.questionNumber);
   }
 
+  async getQuestionCountBySubject(subjectId: string): Promise<number> {
+    const result = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(questions)
+      .where(eq(questions.subjectId, subjectId));
+    return result[0]?.count || 0;
+  }
+
   async getQuestion(id: string): Promise<Question | undefined> {
     const [question] = await db.select().from(questions).where(eq(questions.id, id));
     return question;
@@ -116,21 +125,18 @@ export class DatabaseStorage implements IStorage {
     return newQuestion;
   }
 
-  async getRandomQuestions(limit: number, subjectId?: string): Promise<Question[]> {
+  async getRandomQuestions(limit: number, subjectId?: string, userId?: string): Promise<Question[]> {
+    let query = db.select().from(questions);
+    
+    // Filter by subject if provided
     if (subjectId) {
-      return await db
-        .select()
-        .from(questions)
-        .where(eq(questions.subjectId, subjectId))
-        .orderBy(sql`RANDOM()`)
-        .limit(limit);
+      query = query.where(eq(questions.subjectId, subjectId)) as typeof query;
     }
     
-    return await db
-      .select()
-      .from(questions)
-      .orderBy(sql`RANDOM()`)
-      .limit(limit);
+    const allQuestions = await query;
+    // Simple random selection
+    const shuffled = allQuestions.sort(() => 0.5 - Math.random());
+    return shuffled.slice(0, limit);
   }
 
   // User Answer operations

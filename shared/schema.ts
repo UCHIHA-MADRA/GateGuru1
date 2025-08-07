@@ -1,42 +1,36 @@
 import { sql } from "drizzle-orm";
 import {
-  pgTable,
+  sqliteTable,
   text,
-  varchar,
   integer,
-  boolean,
-  timestamp,
-  index,
-  jsonb,
-} from "drizzle-orm/pg-core";
+  blob,
+  real,
+} from "drizzle-orm/sqlite-core";
+import crypto from "crypto";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-// Session storage table for Replit Auth
-export const sessions = pgTable(
-  "sessions",
-  {
-    sid: varchar("sid").primaryKey(),
-    sess: jsonb("sess").notNull(),
-    expire: timestamp("expire").notNull(),
-  },
-  (table) => [index("IDX_session_expire").on(table.expire)],
-);
-
-// User storage table for Replit Auth
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  email: varchar("email").unique(),
-  firstName: varchar("first_name"),
-  lastName: varchar("last_name"),
-  profileImageUrl: varchar("profile_image_url"),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+// Session storage table for authentication
+export const sessions = sqliteTable("sessions", {
+  sid: text("sid").primaryKey(),
+  sess: text("sess", { mode: "json" }).notNull(),
+  expire: integer("expire", { mode: "timestamp" }).notNull(),
 });
 
-export const subjects = pgTable("subjects", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+// User storage table for authentication
+export const users = sqliteTable("users", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  email: text("email").unique(),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  profileImageUrl: text("profile_image_url"),
+  createdAt: integer("created_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
+});
+
+export const subjects = sqliteTable("subjects", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   totalQuestions: integer("total_questions").notNull().default(0),
@@ -44,12 +38,12 @@ export const subjects = pgTable("subjects", {
   description: text("description"),
 });
 
-export const questions = pgTable("questions", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  subjectId: varchar("subject_id").notNull().references(() => subjects.id),
+export const questions = sqliteTable("questions", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  subjectId: text("subject_id").notNull().references(() => subjects.id),
   title: text("title").notNull(),
   content: text("content").notNull(),
-  options: text("options").array().notNull(),
+  options: text("options", { mode: "json" }).notNull(),
   correctAnswer: text("correct_answer").notNull(),
   explanation: text("explanation"),
   difficulty: text("difficulty").notNull(), // easy, medium, hard
@@ -57,53 +51,53 @@ export const questions = pgTable("questions", {
   year: text("year").notNull(),
   questionNumber: integer("question_number").notNull(),
   sourceUrl: text("source_url"), // GATE Overflow link
-  tags: text("tags").array().default([]),
+  tags: text("tags", { mode: "json" }).default([]),
 });
 
-export const userAnswers = pgTable("user_answers", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id),
-  questionId: varchar("question_id").notNull().references(() => questions.id),
+export const userAnswers = sqliteTable("user_answers", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id),
+  questionId: text("question_id").notNull().references(() => questions.id),
   selectedAnswer: text("selected_answer").notNull(),
-  isCorrect: boolean("is_correct").notNull(),
+  isCorrect: integer("is_correct", { mode: "boolean" }).notNull(),
   timeSpent: integer("time_spent"), // in seconds
-  answeredAt: timestamp("answered_at").notNull().default(sql`now()`),
+  answeredAt: integer("answered_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 });
 
-export const userProgress = pgTable("user_progress", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id),
-  subjectId: varchar("subject_id").notNull().references(() => subjects.id),
+export const userProgress = sqliteTable("user_progress", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id),
+  subjectId: text("subject_id").notNull().references(() => subjects.id),
   questionsAttempted: integer("questions_attempted").default(0),
   questionsCorrect: integer("questions_correct").default(0),
   totalTimeSpent: integer("total_time_spent").default(0), // in seconds
-  lastPracticeAt: timestamp("last_practice_at"),
+  lastPracticeAt: integer("last_practice_at", { mode: "timestamp" }),
   streak: integer("streak").default(0),
-  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 });
 
-export const notes = pgTable("notes", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id),
-  subjectId: varchar("subject_id").references(() => subjects.id),
-  questionId: varchar("question_id").references(() => questions.id),
+export const notes = sqliteTable("notes", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id),
+  subjectId: text("subject_id").references(() => subjects.id),
+  questionId: text("question_id").references(() => questions.id),
   content: text("content").notNull(),
   type: text("type").notNull(), // "subject" or "question"
-  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 });
 
-export const practiceSessions = pgTable("practice_sessions", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id),
-  subjectId: varchar("subject_id").references(() => subjects.id),
+export const practiceSessions = sqliteTable("practice_sessions", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id),
+  subjectId: text("subject_id").references(() => subjects.id),
   sessionType: text("session_type").notNull(), // "practice", "mock", "random"
   totalQuestions: integer("total_questions").notNull(),
   questionsAnswered: integer("questions_answered").default(0),
   correctAnswers: integer("correct_answers").default(0),
   totalTimeSpent: integer("total_time_spent").default(0),
   status: text("status").notNull().default("active"), // "active", "completed", "paused"
-  startedAt: timestamp("started_at").notNull().default(sql`now()`),
-  completedAt: timestamp("completed_at"),
+  startedAt: integer("started_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
+  completedAt: integer("completed_at", { mode: "timestamp" }),
 });
 
 // Relations

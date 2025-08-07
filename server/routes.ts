@@ -1,8 +1,9 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, isAuthenticated } from "./replitAuth";
+import { setupAuth, isAuthenticated } from "./googleAuth";
 import { seedDatabase } from "./seedData";
+
 import {
   insertSubjectSchema,
   insertQuestionSchema,
@@ -18,15 +19,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
   await setupAuth(app);
 
   // Auth routes
-  app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
+  app.get("/api/auth/user", async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      if (!req.isAuthenticated || !req.user) {
+        return res.status(401).json(null);
+      }
+      
+      const userId = req.user.id;
       const user = await storage.getUser(userId);
+      
+      if (!user) {
+        return res.status(401).json(null);
+      }
+      
       res.json(user);
     } catch (error) {
       console.error("Error fetching user:", error);
       res.status(500).json({ message: "Failed to fetch user" });
     }
+  });
+
+  app.get("/api/logout", (req, res) => {
+    req.logout(() => {
+      res.redirect("/login");
+    });
   });
 
   // Subject routes
@@ -64,19 +80,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const offset = parseInt(req.query.offset as string) || 0;
       
       const questions = await storage.getQuestionsBySubject(subjectId, limit, offset);
-      res.json(questions);
+      const totalCount = await storage.getQuestionCountBySubject(subjectId);
+      
+      res.json({
+        questions,
+        pagination: {
+          total: totalCount,
+          limit,
+          offset,
+          hasMore: offset + limit < totalCount
+        }
+      });
     } catch (error) {
       console.error("Error fetching questions:", error);
       res.status(500).json({ message: "Failed to fetch questions" });
     }
   });
 
-  app.get("/api/questions/random", async (req, res) => {
+  app.get("/api/subjects/:subjectId/questions/count", async (req, res) => {
+    try {
+      const { subjectId } = req.params;
+      const count = await storage.getQuestionCountBySubject(subjectId);
+      res.json({ count });
+    } catch (error) {
+      console.error("Error fetching question count:", error);
+      res.status(500).json({ message: "Failed to fetch question count" });
+    }
+  });
+
+  app.get("/api/questions/random", async (req: any, res) => {
     try {
       const limit = parseInt(req.query.limit as string) || 10;
       const subjectId = req.query.subjectId as string;
+      const userId = req.user?.id || null; // Get userId if authenticated
       
-      const questions = await storage.getRandomQuestions(limit, subjectId);
+      const questions = await storage.getRandomQuestions(limit, subjectId, userId);
       res.json(questions);
     } catch (error) {
       console.error("Error fetching random questions:", error);
@@ -116,7 +154,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // User Answer routes
   app.post("/api/user-answers", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const validation = insertUserAnswerSchema.safeParse({
         ...req.body,
         userId,
@@ -137,7 +175,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/user-answers", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const questionId = req.query.questionId as string;
       
       const userAnswers = await storage.getUserAnswers(userId, questionId);
@@ -151,7 +189,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // User Progress routes
   app.get("/api/user-progress", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const subjectId = req.query.subjectId as string;
       
       const progress = await storage.getUserProgress(userId, subjectId);
@@ -164,7 +202,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/user-progress", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const validation = insertUserProgressSchema.safeParse({
         ...req.body,
         userId,
@@ -186,7 +224,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Note routes
   app.get("/api/notes", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const subjectId = req.query.subjectId as string;
       const questionId = req.query.questionId as string;
       
@@ -200,7 +238,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/notes", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const validation = insertNoteSchema.safeParse({
         ...req.body,
         userId,
@@ -222,7 +260,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Practice Session routes
   app.get("/api/practice-sessions", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const sessions = await storage.getUserPracticeSessions(userId);
       res.json(sessions);
     } catch (error) {
@@ -233,7 +271,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/practice-sessions", isAuthenticated, async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = req.user.id;
       const validation = insertPracticeSessionSchema.safeParse({
         ...req.body,
         userId,
@@ -268,53 +306,102 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const defaultSubjects = [
         {
-          name: "Probability & Statistics",
-          slug: "probability-statistics",
-          totalQuestions: 10000,
-          icon: "fas fa-chart-bar",
-          description: "Counting, probability axioms, sample space, Bayes theorem, random variables, distributions, hypothesis testing",
+          name: "General Aptitude",
+          slug: "general-aptitude",
+          totalQuestions: 4561,
+          icon: "fas fa-brain",
+          description: "Verbal ability, numerical ability, logical reasoning, and analytical skills",
         },
         {
-          name: "Linear Algebra",
-          slug: "linear-algebra",
-          totalQuestions: 10000,
+          name: "Engineering Mathematics",
+          slug: "engineering-mathematics",
+          totalQuestions: 12937,
           icon: "fas fa-calculator",
-          description: "Vector spaces, matrices, eigenvalues, decompositions, linear systems",
+          description: "Linear algebra, calculus, probability and statistics, discrete mathematics",
         },
         {
-          name: "Calculus & Optimization",
-          slug: "calculus-optimization",
-          totalQuestions: 10000,
-          icon: "fas fa-function",
-          description: "Functions, limits, derivatives, Taylor series, optimization",
+          name: "Digital Logic",
+          slug: "digital-logic",
+          totalQuestions: 4024,
+          icon: "fas fa-microchip",
+          description: "Boolean algebra, combinational and sequential circuits, number systems",
         },
         {
-          name: "Programming, Data Structures & Algorithms",
-          slug: "programming-dsa",
-          totalQuestions: 10000,
+          name: "Programming and Data Structures",
+          slug: "programming-ds",
+          totalQuestions: 6818,
           icon: "fas fa-code",
-          description: "Python programming, data structures, search/sort algorithms, graph algorithms",
+          description: "Programming fundamentals, data structures, algorithms implementation",
         },
         {
-          name: "Database Management & Warehousing",
-          slug: "database-management",
-          totalQuestions: 10000,
+          name: "Algorithms",
+          slug: "algorithms",
+          totalQuestions: 5291,
+          icon: "fas fa-sort",
+          description: "Algorithm design, analysis, complexity, sorting, searching, graph algorithms",
+        },
+        {
+          name: "Theory of Computation",
+          slug: "theory-computation",
+          totalQuestions: 7366,
+          icon: "fas fa-cogs",
+          description: "Automata theory, formal languages, computability, complexity theory",
+        },
+        {
+          name: "Compiler Design",
+          slug: "compiler-design",
+          totalQuestions: 2601,
+          icon: "fas fa-language",
+          description: "Lexical analysis, parsing, syntax analysis, code generation, optimization",
+        },
+        {
+          name: "Operating System",
+          slug: "operating-system",
+          totalQuestions: 5624,
+          icon: "fas fa-desktop",
+          description: "Process management, memory management, file systems, synchronization",
+        },
+        {
+          name: "Databases",
+          slug: "databases",
+          totalQuestions: 5344,
           icon: "fas fa-database",
-          description: "ER-model, SQL, normalization, data warehousing, indexing",
+          description: "ER model, SQL, normalization, transactions, indexing, query optimization",
+        },
+        {
+          name: "Computer Organization & Architecture",
+          slug: "co-architecture",
+          totalQuestions: 4135,
+          icon: "fas fa-microchip",
+          description: "CPU architecture, memory hierarchy, pipelining, cache organization",
+        },
+        {
+          name: "Computer Networks",
+          slug: "computer-networks",
+          totalQuestions: 5341,
+          icon: "fas fa-network-wired",
+          description: "Network protocols, routing, switching, transport layer, application layer",
+        },
+        {
+          name: "Artificial Intelligence",
+          slug: "artificial-intelligence",
+          totalQuestions: 226,
+          icon: "fas fa-robot",
+          description: "Informed/uninformed search, adversarial search, logic, propositional/predicate reasoning, uncertainty representation",
         },
         {
           name: "Machine Learning",
           slug: "machine-learning",
-          totalQuestions: 10000,
+          totalQuestions: 833,
           icon: "fas fa-brain",
-          description: "Supervised/unsupervised learning, regression, classification, clustering, neural networks",
+          description: "Supervised learning (regression, classification), unsupervised learning (clustering), neural networks, cross-validation",
         },
         {
-          name: "AI: Search, Logic & Reasoning",
-          slug: "ai-search-logic",
-          totalQuestions: 10000,
-          icon: "fas fa-search",
-          description: "Search algorithms, logic, probabilistic reasoning, inference",
+          name: "Data Mining and Warehousing",
+          slug: "data-mining-warehousing",
+          totalQuestions: 45,
+          icon: "fas fa-chart-line",
+          description: "Data modeling, OLAP/OLTP, association rules, classification, clustering, social network analysis",
         },
       ];
 
@@ -323,7 +410,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         for (const subject of defaultSubjects) {
           await storage.createSubject(subject);
         }
-        res.json({ message: "Default subjects initialized" });
+        res.json({ message: "Default subjects initialized with real GATE Overflow data" });
       } else {
         res.json({ message: "Subjects already exist" });
       }
